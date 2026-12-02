@@ -38,6 +38,7 @@ button.ghost{background:transparent;color:var(--mut);border:1px solid var(--bd);
 
 <section class="card">
   <h2>Evento</h2>
+  <input id="evSearch" type="search" placeholder="🔍 Pesquisar evento ou cidade" style="margin-bottom:10px">
   <div class="tabs" id="tabs"></div>
   <button class="ghost" id="newEvBtn">+ Cadastrar evento</button>
   <div id="evForm" hidden>
@@ -77,6 +78,7 @@ var events=[],people=[],reqs=[],cur=null,me;
 try{me=localStorage.getItem('carona_id');if(!me){me=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('carona_id',me)}}catch(e){me=Math.random().toString(36).slice(2)}
 var $=function(i){return document.getElementById(i)};
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function norm(x){return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
 function fmtDate(d){if(!d)return'';var p=d.split('-');return p.length==3?p[2]+'/'+p[1]:d}
 function api(path,opt){
   opt=opt||{};opt.headers={apikey:SUPABASE_KEY,'Content-Type':'application/json',Prefer:'return=representation'};
@@ -88,8 +90,11 @@ function ok(){$('warn').hidden=true}
 
 function renderTabs(){
   var t=$('tabs');t.textContent='';
+  var q=norm($('evSearch').value);
+  var shown=events.filter(function(e){return !q||norm(e.name+' '+(e.city||'')).indexOf(q)>-1});
   if(!events.length)t.appendChild(el('span','mut','Nenhum evento ainda. Cadastre o primeiro!'));
-  events.forEach(function(e){
+  else if(!shown.length)t.appendChild(el('span','mut','Nenhum evento encontrado.'));
+  shown.forEach(function(e){
     var b=el('button',e.id===cur?'on':'',e.name+' · '+fmtDate(e.date));
     b.onclick=function(){cur=e.id;render()};t.appendChild(b);
   });
@@ -143,6 +148,7 @@ function load(){
   }).catch(function(e){fail('Erro: '+(e&&e.message?e.message:e)+' (tentando de novo...)')});
 }
 
+$('evSearch').oninput=renderTabs;
 $('newEvBtn').onclick=function(){$('evForm').hidden=!$('evForm').hidden};
 $('pCar').onchange=function(){$('carBox').hidden=!$('pCar').checked};
 $('saveEv').onclick=function(){

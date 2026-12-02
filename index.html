@@ -39,6 +39,7 @@ button.ghost{background:transparent;color:var(--mut);border:1px solid var(--bd);
 <section class="card">
   <h2>Evento</h2>
   <input id="evSearch" type="search" placeholder="🔍 Pesquisar evento ou cidade" style="margin-bottom:10px">
+  <label class="chk" style="margin:0 0 10px;font-size:.9rem"><input type="checkbox" id="showPast"> Mostrar eventos passados</label>
   <div class="tabs" id="tabs"></div>
   <button class="ghost" id="newEvBtn">+ Cadastrar evento</button>
   <div id="evForm" hidden>
@@ -67,6 +68,7 @@ button.ghost{background:transparent;color:var(--mut);border:1px solid var(--bd);
 </section>
 
 <section id="list"></section>
+<p class="sub" style="text-align:center;margin-top:24px"><a href="#" id="adm" style="color:inherit">Admin</a></p>
 </main>
 <script>
 /* CONFIGURE AQUI (Supabase > Project Settings > API) */
@@ -74,40 +76,64 @@ var SUPABASE_URL='https://lquknafynuuqbxiayzcv.supabase.co';
 var SUPABASE_KEY='sb_publishable_VtQyQ6bf39GbPdJ-Abyu0A_LI4VrC32';
 
 (function(){
-var events=[],people=[],reqs=[],cur=null,me;
+var events=[],people=[],reqs=[],cur=null,me,adminCode='',firstLoad=true;
 try{me=localStorage.getItem('carona_id');if(!me){me=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('carona_id',me)}}catch(e){me=Math.random().toString(36).slice(2)}
+try{adminCode=sessionStorage.getItem('carona_admin')||''}catch(e){}
 var $=function(i){return document.getElementById(i)};
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 function norm(x){return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
 function fmtDate(d){if(!d)return'';var p=d.split('-');return p.length==3?p[2]+'/'+p[1]:d}
+function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function api(path,opt){
   opt=opt||{};opt.headers={apikey:SUPABASE_KEY,'Content-Type':'application/json',Prefer:'return=representation'};
   if(SUPABASE_KEY.indexOf('eyJ')===0)opt.headers.Authorization='Bearer '+SUPABASE_KEY;
-  return fetch(SUPABASE_URL+'/rest/v1/'+path,opt).then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(r.status+' '+t.slice(0,160))});return r.status===204?null:r.json()});
+  return fetch(SUPABASE_URL+'/rest/v1/'+path,opt).then(function(r){
+    if(!r.ok)return r.text().then(function(t){throw new Error(r.status+' '+t.slice(0,160))});
+    return r.text().then(function(t){return t?JSON.parse(t):null});
+  });
 }
+function rpc(fn,args){return api('rpc/'+fn,{method:'POST',body:JSON.stringify(args)})}
+function del(fn,id){return rpc(fn,{p_id:id,p_owner:me,p_code:adminCode})}
+function canDel(o){return !!adminCode||(o&&o.owner===me)}
 function fail(m){var w=$('warn');w.textContent=m;w.hidden=false}
 function ok(){$('warn').hidden=true}
+function pickDefault(){var td=today();var v=events.filter(function(e){return !e.date||e.date>=td});return v.length?v[0].id:null}
+function share(ev){
+  var url=location.href.split('#')[0]+'#e='+ev.id,title='Carona para '+ev.name;
+  if(navigator.share){navigator.share({title:title,text:title,url:url}).catch(function(){})}
+  else if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){alert('Link copiado!')},function(){prompt('Copie o link:',url)})}
+  else prompt('Copie o link:',url);
+}
 
 function renderTabs(){
   var t=$('tabs');t.textContent='';
-  var q=norm($('evSearch').value);
-  var shown=events.filter(function(e){return !q||norm(e.name+' '+(e.city||'')).indexOf(q)>-1});
+  var q=norm($('evSearch').value),td=today(),sp=$('showPast').checked;
+  var shown=events.filter(function(e){
+    var vis=sp||!e.date||e.date>=td||e.id===cur;
+    var mt=!q||norm(e.name+' '+(e.city||'')).indexOf(q)>-1;
+    return vis&&mt;
+  });
   if(!events.length)t.appendChild(el('span','mut','Nenhum evento ainda. Cadastre o primeiro!'));
   else if(!shown.length)t.appendChild(el('span','mut','Nenhum evento encontrado.'));
   shown.forEach(function(e){
     var b=el('button',e.id===cur?'on':'',e.name+' · '+fmtDate(e.date));
-    b.onclick=function(){cur=e.id;render()};t.appendChild(b);
+    b.onclick=function(){cur=e.id;try{history.replaceState(null,'','#e='+e.id)}catch(x){}render()};t.appendChild(b);
   });
   $('goCard').hidden=!cur;
+  $('adm').textContent=adminCode?'Sair do modo admin':'Admin';
 }
 function renderList(){
   var L=$('list');L.textContent='';
   if(!cur)return;
   var ev=events.filter(function(e){return e.id===cur})[0];
+  if(!ev)return;
   var ps=people.filter(function(r){return r.event_id===cur});
   var cars=ps.filter(function(p){return p.car});
-  L.appendChild(el('h2','',(ev?ev.name+(ev.city?' — '+ev.city:''):'Evento')+' · '+ps.length+' confirmado(s)'));
-  if(ev&&ev.owner===me){var xb=el('button','ghost','Excluir evento');xb.onclick=function(){if(confirm('Excluir este evento e todas as confirmações?'))api('events?id=eq.'+ev.id,{method:'DELETE'}).then(function(){cur=null;return load()}).catch(function(){fail('Erro ao excluir o evento.')})};L.appendChild(xb)}
+  L.appendChild(el('h2','',ev.name+(ev.city?' — '+ev.city:'')+' · '+ps.length+' confirmado(s)'));
+  var bar=el('div');
+  var sb=el('button','ghost','🔗 Compartilhar evento');sb.onclick=function(){share(ev)};bar.appendChild(sb);
+  if(canDel(ev)){var xb=el('button','ghost','Excluir evento');xb.style.marginLeft='8px';xb.onclick=function(){if(confirm('Excluir este evento e todas as confirmações?'))del('del_event',ev.id).then(function(){cur=null;return load()}).catch(function(){fail('Erro ao excluir o evento.')})};bar.appendChild(xb)}
+  L.appendChild(bar);
   if(cars.length)L.appendChild(el('p','mut','🚗 '+cars.length+' fotógrafo(s) dando carona'));
   if(!ps.length){L.appendChild(el('div','empty','Ninguém confirmou ainda. Seja o primeiro!'));return}
   ps.sort(function(a,b){return (b.car?1:0)-(a.car?1:0)||String(a.created_at).localeCompare(String(b.created_at))});
@@ -116,24 +142,27 @@ function renderList(){
     l.appendChild(el('p','',r.name||'Fotógrafo'));
     if(r.from_city)l.appendChild(el('p','mut','Saindo de '+r.from_city));
     if(r.car){
-      l.appendChild(el('span','tag','🚗 DÁ CARONA'));
-      l.appendChild(el('p','mut',(r.seats||0)+' vaga(s)'+(r.time?' · saída às '+r.time:'')));
-      if(r.note)l.appendChild(el('p','mut',r.note));
       var rq=reqs.filter(function(q){return q.driver_id===r.id});
+      var seats=r.seats||0,free=Math.max(seats-rq.length,0);
+      l.appendChild(el('span','tag','🚗 DÁ CARONA'));
+      l.appendChild(el('p','mut',(free>0?free+' de '+seats+' vaga(s) livre(s)':'Lotado ('+seats+' vagas)')+(r.time?' · saída às '+r.time:'')));
+      if(r.note)l.appendChild(el('p','mut',r.note));
       if(rq.length)l.appendChild(el('p','mut','Querem carona ('+rq.length+'): '+rq.map(function(q){return q.name}).join(', ')));
       if(r.owner!==me){
         var mine=rq.filter(function(q){return q.owner===me})[0];
-        var b=el('button','ghost',mine?'Cancelar pedido':'Quero carona');
-        b.onclick=function(){
-          if(mine){api('requests?id=eq.'+mine.id,{method:'DELETE'}).then(load).catch(function(){fail('Erro ao cancelar.')});return}
-          var nm=$('pName').value.trim()||prompt('Seu nome:');if(!nm)return;
-          api('requests',{method:'POST',body:JSON.stringify({driver_id:r.id,event_id:cur,name:nm.trim().slice(0,40),owner:me})}).then(load).catch(function(){fail('Erro ao salvar.')});
-        };
-        l.appendChild(b);
+        if(mine||free>0){
+          var b=el('button','ghost',mine?'Cancelar pedido':'Quero carona');
+          b.onclick=function(){
+            if(mine){del('del_request',mine.id).then(load).catch(function(){fail('Erro ao cancelar.')});return}
+            var nm=$('pName').value.trim()||prompt('Seu nome:');if(!nm)return;
+            api('requests',{method:'POST',body:JSON.stringify({driver_id:r.id,event_id:cur,name:nm.trim().slice(0,40),owner:me})}).then(load).catch(function(){fail('Erro ao salvar.')});
+          };
+          l.appendChild(b);
+        }
       }
     }
     c.appendChild(l);
-    if(r.owner===me){var d=el('button','ghost','Remover');d.onclick=function(){api('going?id=eq.'+r.id,{method:'DELETE'}).then(load).catch(function(){fail('Erro ao remover.')})};c.appendChild(d)}
+    if(canDel(r)){var d=el('button','ghost','Remover');d.onclick=function(){del('del_going',r.id).then(load).catch(function(){fail('Erro ao remover.')})};c.appendChild(d)}
     L.appendChild(c);
   });
 }
@@ -143,14 +172,25 @@ function load(){
   if(SUPABASE_URL.indexOf('COLE')===0){fail('Configure SUPABASE_URL e SUPABASE_KEY no início do código.');return Promise.resolve()}
   return Promise.all([api('events?select=*&order=date.asc'),api('going?select=*'),api('requests?select=*')]).then(function(r){
     events=r[0];people=r[1];reqs=r[2];
-    if(!cur||!events.some(function(e){return e.id===cur}))cur=events.length?events[0].id:null;
+    if(firstLoad){firstLoad=false;var m=/[#&]e=([^&]+)/.exec(location.hash);if(m&&events.some(function(e){return e.id===m[1]}))cur=m[1]}
+    if(!cur||!events.some(function(e){return e.id===cur}))cur=pickDefault();
     ok();render();
   }).catch(function(e){fail('Erro: '+(e&&e.message?e.message:e)+' (tentando de novo...)')});
 }
 
 $('evSearch').oninput=renderTabs;
+$('showPast').onchange=renderTabs;
 $('newEvBtn').onclick=function(){$('evForm').hidden=!$('evForm').hidden};
 $('pCar').onchange=function(){$('carBox').hidden=!$('pCar').checked};
+$('adm').onclick=function(ev){
+  ev.preventDefault();
+  if(adminCode){adminCode='';try{sessionStorage.removeItem('carona_admin')}catch(e){}render();return}
+  var code=prompt('Código de administrador:');if(!code)return;
+  rpc('check_admin',{p_code:code}).then(function(v){
+    if(v===true){adminCode=code;try{sessionStorage.setItem('carona_admin',code)}catch(e){}render()}
+    else alert('Código incorreto.');
+  }).catch(function(){alert('Não foi possível verificar o código. Rodou o SQL de moderação?')});
+};
 $('saveEv').onclick=function(){
   var n=$('evName').value.trim();if(!n)return;
   api('events',{method:'POST',body:JSON.stringify({name:n,city:$('evCity').value.trim(),date:$('evDate').value||null,owner:me})})

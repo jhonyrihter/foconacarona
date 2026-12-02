@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Carona Fotógrafos</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mut:#5d6675;--bd:#dfe3ea;--ac:#e8590c;--acx:#fff;--ok:#2b8a3e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#101319;--card:#1a1f29;--tx:#eef1f6;--mut:#9aa4b5;--bd:#2d3442;--ac:#ff8a45;--acx:#1a1000;--ok:#69db7c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:4px 0 2px}h2{font-size:1.05rem;margin:0 0 10px}
+.sub{color:var(--mut);margin:0 0 16px;font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:.82rem;color:var(--mut);margin:10px 0 3px}
+input,textarea{width:100%;padding:11px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font:inherit}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;border:0;border-radius:10px;padding:11px 16px;background:var(--ac);color:var(--acx);font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--mut);border:1px solid var(--bd);font-weight:500;padding:7px 12px;margin-top:6px}
+.chk{display:flex;gap:10px;align-items:center;margin-top:14px;font-size:1rem;color:var(--tx)}
+.chk input{width:22px;height:22px;margin:0}
+.tag{display:inline-block;font-size:.75rem;font-weight:700;padding:2px 8px;border-radius:99px;border:1px solid var(--ok);color:var(--ok)}
+.p{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.p p{margin:3px 0;font-size:.92rem}.mut{color:var(--mut)}
+.empty,.warn{text-align:center;color:var(--mut);padding:14px}
+.warn{border:1px dashed var(--bd);border-radius:12px;margin-bottom:12px}
+.tabs{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px}
+.tabs button{white-space:nowrap;background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+.tabs button.on{background:var(--ac);color:var(--acx);border-color:var(--ac)}
+</style>
+</head>
+<body>
+<main>
+<h1>📸 Carona Fotógrafos</h1>
+<p class="sub">Cadastre o evento, coloque seu nome e veja quem vai. Quem puder, marca que dá carona. Sem login.</p>
+<div id="warn" class="warn" hidden></div>
+
+<section class="card">
+  <h2>Evento</h2>
+  <div class="tabs" id="tabs"></div>
+  <button class="ghost" id="newEvBtn">+ Cadastrar evento</button>
+  <div id="evForm" hidden>
+    <label>Nome do evento</label><input id="evName" maxlength="80" placeholder="Ex.: Copa Vale de Skate">
+    <div class="row">
+      <div><label>Cidade</label><input id="evCity" maxlength="60"></div>
+      <div><label>Data</label><input id="evDate" type="date"></div>
+    </div>
+    <p><button id="saveEv">Salvar evento</button></p>
+  </div>
+</section>
+
+<section class="card" id="goCard" hidden>
+  <h2>Eu vou a este evento</h2>
+  <label>Seu nome</label><input id="pName" maxlength="40" autocomplete="name">
+  <label>Saindo de (cidade/bairro)</label><input id="pFrom" maxlength="60">
+  <label class="chk"><input type="checkbox" id="pCar"> Posso dar carona</label>
+  <div id="carBox" hidden>
+    <div class="row">
+      <div><label>Vagas</label><input id="pSeats" type="number" min="1" max="8" value="3"></div>
+      <div><label>Horário de saída</label><input id="pTime" type="time"></div>
+    </div>
+    <label>Observações</label><textarea id="pNote" rows="2" maxlength="140" placeholder="Ponto de encontro, rateio..."></textarea>
+  </div>
+  <p><button id="savePerson">Confirmar presença</button></p>
+</section>
+
+<section id="list"></section>
+</main>
+<script>
+/* CONFIGURE AQUI (Supabase > Project Settings > API) */
+var SUPABASE_URL='https://lquknafynuuqbxiayzcv.supabase.co';
+var SUPABASE_KEY='sb_publishable_VtQyQ6bf39GbPdJ-Abyu0A_LI4VrC32';
+
+(function(){
+var events=[],people=[],reqs=[],cur=null,me;
+try{me=localStorage.getItem('carona_id');if(!me){me=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem('carona_id',me)}}catch(e){me=Math.random().toString(36).slice(2)}
+var $=function(i){return document.getElementById(i)};
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function fmtDate(d){if(!d)return'';var p=d.split('-');return p.length==3?p[2]+'/'+p[1]:d}
+function api(path,opt){
+  opt=opt||{};opt.headers={apikey:SUPABASE_KEY,'Content-Type':'application/json',Prefer:'return=representation'};
+  if(SUPABASE_KEY.indexOf('eyJ')===0)opt.headers.Authorization='Bearer '+SUPABASE_KEY;
+  return fetch(SUPABASE_URL+'/rest/v1/'+path,opt).then(function(r){if(!r.ok)return r.text().then(function(t){throw new Error(r.status+' '+t.slice(0,160))});return r.status===204?null:r.json()});
+}
+function fail(m){var w=$('warn');w.textContent=m;w.hidden=false}
+function ok(){$('warn').hidden=true}
+
+function renderTabs(){
+  var t=$('tabs');t.textContent='';
+  if(!events.length)t.appendChild(el('span','mut','Nenhum evento ainda. Cadastre o primeiro!'));
+  events.forEach(function(e){
+    var b=el('button',e.id===cur?'on':'',e.name+' · '+fmtDate(e.date));
+    b.onclick=function(){cur=e.id;render()};t.appendChild(b);
+  });
+  $('goCard').hidden=!cur;
+}
+function renderList(){
+  var L=$('list');L.textContent='';
+  if(!cur)return;
+  var ev=events.filter(function(e){return e.id===cur})[0];
+  var ps=people.filter(function(r){return r.event_id===cur});
+  var cars=ps.filter(function(p){return p.car});
+  L.appendChild(el('h2','',(ev?ev.name+(ev.city?' — '+ev.city:''):'Evento')+' · '+ps.length+' confirmado(s)'));
+  if(ev&&ev.owner===me){var xb=el('button','ghost','Excluir evento');xb.onclick=function(){if(confirm('Excluir este evento e todas as confirmações?'))api('events?id=eq.'+ev.id,{method:'DELETE'}).then(function(){cur=null;return load()}).catch(function(){fail('Erro ao excluir o evento.')})};L.appendChild(xb)}
+  if(cars.length)L.appendChild(el('p','mut','🚗 '+cars.length+' fotógrafo(s) dando carona'));
+  if(!ps.length){L.appendChild(el('div','empty','Ninguém confirmou ainda. Seja o primeiro!'));return}
+  ps.sort(function(a,b){return (b.car?1:0)-(a.car?1:0)||String(a.created_at).localeCompare(String(b.created_at))});
+  ps.forEach(function(r){
+    var c=el('div','card p'),l=el('div');
+    l.appendChild(el('p','',r.name||'Fotógrafo'));
+    if(r.from_city)l.appendChild(el('p','mut','Saindo de '+r.from_city));
+    if(r.car){
+      l.appendChild(el('span','tag','🚗 DÁ CARONA'));
+      l.appendChild(el('p','mut',(r.seats||0)+' vaga(s)'+(r.time?' · saída às '+r.time:'')));
+      if(r.note)l.appendChild(el('p','mut',r.note));
+      var rq=reqs.filter(function(q){return q.driver_id===r.id});
+      if(rq.length)l.appendChild(el('p','mut','Querem carona ('+rq.length+'): '+rq.map(function(q){return q.name}).join(', ')));
+      if(r.owner!==me){
+        var mine=rq.filter(function(q){return q.owner===me})[0];
+        var b=el('button','ghost',mine?'Cancelar pedido':'Quero carona');
+        b.onclick=function(){
+          if(mine){api('requests?id=eq.'+mine.id,{method:'DELETE'}).then(load).catch(function(){fail('Erro ao cancelar.')});return}
+          var nm=$('pName').value.trim()||prompt('Seu nome:');if(!nm)return;
+          api('requests',{method:'POST',body:JSON.stringify({driver_id:r.id,event_id:cur,name:nm.trim().slice(0,40),owner:me})}).then(load).catch(function(){fail('Erro ao salvar.')});
+        };
+        l.appendChild(b);
+      }
+    }
+    c.appendChild(l);
+    if(r.owner===me){var d=el('button','ghost','Remover');d.onclick=function(){api('going?id=eq.'+r.id,{method:'DELETE'}).then(load).catch(function(){fail('Erro ao remover.')})};c.appendChild(d)}
+    L.appendChild(c);
+  });
+}
+function render(){renderTabs();renderList()}
+
+function load(){
+  if(SUPABASE_URL.indexOf('COLE')===0){fail('Configure SUPABASE_URL e SUPABASE_KEY no início do código.');return Promise.resolve()}
+  return Promise.all([api('events?select=*&order=date.asc'),api('going?select=*'),api('requests?select=*')]).then(function(r){
+    events=r[0];people=r[1];reqs=r[2];
+    if(!cur||!events.some(function(e){return e.id===cur}))cur=events.length?events[0].id:null;
+    ok();render();
+  }).catch(function(e){fail('Erro: '+(e&&e.message?e.message:e)+' (tentando de novo...)')});
+}
+
+$('newEvBtn').onclick=function(){$('evForm').hidden=!$('evForm').hidden};
+$('pCar').onchange=function(){$('carBox').hidden=!$('pCar').checked};
+$('saveEv').onclick=function(){
+  var n=$('evName').value.trim();if(!n)return;
+  api('events',{method:'POST',body:JSON.stringify({name:n,city:$('evCity').value.trim(),date:$('evDate').value||null,owner:me})})
+    .then(function(r){cur=r[0].id;return load()}).catch(function(){fail('Erro ao salvar o evento.')});
+  $('evName').value='';$('evCity').value='';$('evDate').value='';$('evForm').hidden=true;
+};
+$('savePerson').onclick=function(){
+  var name=$('pName').value.trim();if(!cur||!name){alert('Informe seu nome.');return}
+  var car=$('pCar').checked;
+  var o={event_id:cur,name:name,from_city:$('pFrom').value.trim(),car:car,seats:car?Number($('pSeats').value)||1:0,time:car?$('pTime').value:'',note:car?$('pNote').value.trim():'',owner:me};
+  api('going',{method:'POST',body:JSON.stringify(o)}).then(load).catch(function(){fail('Erro ao confirmar presença.')});
+  $('pFrom').value='';$('pTime').value='';$('pNote').value='';$('pCar').checked=false;$('carBox').hidden=true;
+};
+render();load();setInterval(load,10000);
+})();
+</script>
+</body>
+</html>
